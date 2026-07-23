@@ -49,7 +49,7 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_tx_ctl
 set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_txd
 set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_rst_n
 
-# SDRAM is retained for later use (currently initialized/refreshed but idle)
+# SDRAM stores the padded QAT weight image and remains fully refreshed.
 set_location_assignment PIN_B14 -to sdram_clk
 set_location_assignment PIN_G11 -to sdram_ba[0]
 set_location_assignment PIN_F13 -to sdram_ba[1]

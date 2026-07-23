@@ -307,7 +307,7 @@ def main() -> None:
     parser.add_argument(
         "--csv",
         type=Path,
-        default=script_dir / "fpga_dataset_results.csv",
+        default=script_dir.parent / "results" / "latest" / "fpga_dataset_results.csv",
         help="per-image result CSV path",
     )
     args = parser.parse_args()

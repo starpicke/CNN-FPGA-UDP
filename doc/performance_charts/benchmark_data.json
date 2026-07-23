@@ -103,11 +103,62 @@
     "mean_preprocess_ms": 6.888,
     "weight_hash": "0x585D92EB",
     "gray_hash_mismatch": 0,
-    "source": "tools/fpga_dataset_results.csv, 2026-07-21 22:23:10"
+    "source": "results/reference/fpga_dataset_results_4000.csv, 2026-07-21 22:23:10"
+  },
+  "fpga_resources": {
+    "device": "EP4CE10F17C8",
+    "quartus_version": "18.0.0 Build 614",
+    "compile_date": "2026-07-21",
+    "source": "Quartus Fitter successful compilation",
+    "items": [
+      {
+        "key": "logic_elements",
+        "name_zh": "逻辑单元",
+        "name_en": "Logic elements",
+        "used": 7045,
+        "total": 10320
+      },
+      {
+        "key": "registers",
+        "name_zh": "专用逻辑寄存器",
+        "name_en": "Dedicated registers",
+        "used": 4324,
+        "total": 10320
+      },
+      {
+        "key": "memory_bits",
+        "name_zh": "片上存储位",
+        "name_en": "On-chip memory bits",
+        "used": 235008,
+        "total": 423936
+      },
+      {
+        "key": "multipliers",
+        "name_zh": "9位乘法器",
+        "name_en": "9-bit multipliers",
+        "used": 12,
+        "total": 46
+      },
+      {
+        "key": "plls",
+        "name_zh": "锁相环",
+        "name_en": "PLLs",
+        "used": 2,
+        "total": 2
+      },
+      {
+        "key": "pins",
+        "name_zh": "I/O引脚",
+        "name_en": "I/O pins",
+        "used": 59,
+        "total": 180
+      }
+    ]
   },
   "optimization_history": [
     {
       "stage": "初始串行",
+      "stage_en": "Initial serial",
       "accuracy_percent": 97.50,
       "udp_fpga_fps": 56.491657,
       "end_to_end_fps": 54.407133,
@@ -116,6 +167,7 @@
     },
     {
       "stage": "第一轮并行",
+      "stage_en": "First parallel",
       "accuracy_percent": 93.20,
       "udp_fpga_fps": 115.363051,
       "end_to_end_fps": 114.252721,
@@ -124,6 +176,7 @@
     },
     {
       "stage": "千兆早期",
+      "stage_en": "Early Gigabit",
       "accuracy_percent": 63.95,
       "udp_fpga_fps": 342.414127,
       "end_to_end_fps": 332.109929,
@@ -132,6 +185,7 @@
     },
     {
       "stage": "链路修复",
+      "stage_en": "Link fixes",
       "accuracy_percent": 95.65,
       "udp_fpga_fps": 236.727402,
       "end_to_end_fps": 232.929540,
@@ -140,6 +194,7 @@
     },
     {
       "stage": "方案1最终",
+      "stage_en": "Final QAT",
       "accuracy_percent": 99.525,
       "udp_fpga_fps": 236.727402,
       "end_to_end_fps": 232.929540,

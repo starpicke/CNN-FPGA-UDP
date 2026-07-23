@@ -1,49 +1,47 @@
-# Quartus 编译输出
-db/
-prj/db/
-prj/output_files/
-prj/incremental_db/
-prj/greybox_tmp/
-prj/ipcore/greybox_tmp/
-prj/*.bak
-prj/*.qws
+# Quartus build products and local GUI state
+/db/
+/prj/db/
+/prj/incremental_db/
+/prj/output_files/
+/prj/greybox_tmp/
+/prj/.qsys_edit/
+/prj/ipcore/greybox_tmp/
+/prj/*_assignment_defaults.qdf
+/prj/*.ipregen.rpt
+/prj/*.bak
 *.qws
 *.qdf
+*.smsg
 
-# ModelSim 仿真工作目录
-sim/work*/
-work*/
-transcript
-sim/*.wlf
-sim/vsim.wlf
-vsim.wlf
+# ModelSim/Questa work libraries and transcripts
+/work*/
+/sim/work*/
+/transcript
+/sim/transcript
+*.wlf
 
-# 临时文件
-tmp/
-*.tmp
-*.temp
-
-# Python
+# Python caches and virtual environments
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
 *.pyd
 .Python
+.venv/
+venv/
 
-# IDE
+# Local datasets and transient benchmark output
+/tools/Negative/
+/tools/Positive/
+/tools/*.csv
+/results/latest/
+
+# Temporary, editor, and operating-system files
+/tmp/
+*.tmp
+*.temp
+*.log
 .vscode/
 .idea/
 *.swp
 *.swo
-
-# 操作系统
 .DS_Store
 Thumbs.db
-
-# 测试数据 (大文件,不提交)
-tools/Negative/
-tools/Positive/
-tools/*.csv
-
-# 编译日志
-*.log

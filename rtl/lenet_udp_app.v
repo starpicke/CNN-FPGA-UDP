@@ -1,10 +1,11 @@
 // UDP application protocol and LeNet integration.
 //
-// Command streams (each command header is sent as its own UDP payload):
+// Command streams:
 //   "WGHT" + uint32_be(word_count), followed by word_count big-endian words
-//   "IMAG", followed by one 227x227 RGB565 frame
+//   "IMGP" + offset_be32 + frame_id_be32 + length_be16 + RGB565 chunk
 // Responses:
-//   "RDY!" after the padded 61440-word weight image reaches SDRAM
+//   "QAT2" + checksum after the padded 61440-word image reaches SDRAM
+//   "ACK!"/"NAK!" + frame_id for packetized images
 //   "LNET" + frame_id + label + score + hashes + inference_cycles
 
 module lenet_udp_app(

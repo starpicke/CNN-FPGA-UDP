@@ -344,11 +344,54 @@ def plot_latency(data: dict, output: Path) -> None:
     save(fig, output, "07_system_latency_metrics.png")
 
 
+def plot_resources(data: dict, output: Path) -> None:
+    resources = data["fpga_resources"]
+    items = resources["items"]
+    names = [item["name_zh"] for item in items]
+    percentages = [item["used"] * 100.0 / item["total"] for item in items]
+    colors = [
+        COLORS["red"] if value >= 90 else COLORS["orange"] if value >= 65 else COLORS["green"]
+        for value in percentages
+    ]
+
+    fig, ax = plt.subplots(figsize=(11.5, 6.2), constrained_layout=True)
+    y = np.arange(len(items))
+    bars = ax.barh(y, percentages, color=colors, height=0.62)
+    ax.set_title(f"FPGA 资源占用（{resources['device']}）")
+    ax.set_xlabel("占用率 / %")
+    ax.set_yticks(y, names)
+    ax.set_xlim(0, 112)
+    ax.invert_yaxis()
+    ax.grid(axis="x")
+    for bar, item, percentage in zip(bars, items, percentages):
+        ax.text(
+            min(percentage + 1.2, 103),
+            bar.get_y() + bar.get_height() / 2,
+            f"{percentage:.1f}%  ({item['used']:,}/{item['total']:,})",
+            va="center",
+            fontsize=9,
+            fontweight="bold",
+        )
+    ax.text(
+        0.99,
+        0.02,
+        f"来源：Quartus Fitter 成功编译报告，{resources['compile_date']}\n"
+        "PLL 已全部使用；逻辑单元占用 68%，仍有约 32% 余量。",
+        transform=ax.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=9,
+        color="#4F5B66",
+    )
+    save(fig, output, "08_fpga_resource_utilization.png")
+
+
 def main() -> None:
     base = Path(__file__).resolve().parents[1]
-    default_output = base / "doc" / "performance_charts"
+    chart_root = base / "doc" / "performance_charts"
+    default_output = chart_root / "zh_CN"
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=default_output / "benchmark_data.json")
+    parser.add_argument("--data", type=Path, default=chart_root / "benchmark_data.json")
     parser.add_argument("--output", type=Path, default=default_output)
     args = parser.parse_args()
 
@@ -362,6 +405,7 @@ def main() -> None:
     plot_fpga_metrics(data, args.output)
     plot_history(data, args.output)
     plot_latency(data, args.output)
+    plot_resources(data, args.output)
 
 
 if __name__ == "__main__":
