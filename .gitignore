@@ -33,6 +33,15 @@ venv/
 /tools/Positive/
 /tools/*.csv
 /results/latest/
+/model/Dataset/
+/model/checkpoints/
+/model/*.pth
+/model/*.pt
+/model/*_split.txt
+/model/fpga_weights/*.coe
+/model/fpga_weights/*.mif
+/model/fpga_weights/weights_int.npz
+/model/fpga_weights/qat/
 
 # Temporary, editor, and operating-system files
 /tmp/

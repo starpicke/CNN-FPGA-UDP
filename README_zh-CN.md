@@ -42,6 +42,7 @@ Cyclone IV `EP4CE10F17C8N`。电脑通过 UDP 发送一张 `227 × 227` RGB
 - [实测结果](#实测结果)
 - [FPGA资源占用](#fpga资源占用)
 - [环境要求](#环境要求)
+- [训练与权重导出](#训练与权重导出)
 - [快速开始](#快速开始)
 - [以太网速率选择](#以太网速率选择)
 - [数据集测试](#数据集测试)
@@ -236,14 +237,34 @@ Quartus Prime 18.0 已针对 `EP4CE10F17C8` 成功编译带硬件计时的设计
 python -m pip install pillow numpy matplotlib
 ```
 
-脚本默认在同级模型项目中查找 QAT 部署文件：
+UDP 脚本默认使用仓库内已经纳入版本管理的 QAT 部署权重：
 
 ```text
-../lenet/fpga_weights/fpga_deploy.npz
-../lenet/fpga_weights/scales.txt
+model/fpga_weights/fpga_deploy.npz
 ```
 
-可使用 `--weights` 和 `--scales` 指定其他位置。
+训练和 QAT 导出还需要 PyTorch：
+
+```powershell
+python -m pip install -r model\requirements.txt
+```
+
+## 训练与权重导出
+
+项目的 [`model/`](model/README.md) 目录包含完整的 LeNet 核心流程，并且
+训练预处理与 RTL 的 RGB565、227 到 32 采样和整数灰度化严格一致。
+
+```powershell
+# FP32训练、QAT微调、量化转换与FPGA权重导出
+python model\train_and_export.py C:\path\to\Dataset
+
+# 对导出的FPGA权重执行位精确CPU验证
+python model\validate_fpga.py C:\path\to\Dataset --limit-per-class 1000
+```
+
+数据集和 PyTorch 检查点不纳入 Git，开发板直接使用的紧凑
+`fpga_deploy.npz` 会保留在仓库中。分阶段命令和部署格式说明见
+[模型流水线文档](model/README.md)。
 
 ## 快速开始
 
@@ -399,6 +420,13 @@ quartus_pgm -m JTAG -o "p;prj\output_files\eth_sdram_lcd.sof"
 │   └── sdram/                   # SDRAM控制器和FIFO
 ├── prj/                         # Quartus工程、约束和IP
 ├── sim/                         # ModelSim测试平台与向量
+├── model/
+│   ├── preprocess.py            # FPGA精确图像预处理
+│   ├── lenet.py                 # 模型定义与训练数据加载
+│   ├── train_and_export.py      # FP32训练和QAT流水线
+│   ├── export_fpga_qat.py       # QAT v2 FPGA权重导出
+│   ├── validate_fpga.py         # 位精确CPU模型验证
+│   └── fpga_weights/            # 纳入版本管理的部署权重
 ├── examples/
 │   └── images/                  # 用于快速硬件检查的小型输入
 ├── results/
@@ -427,7 +455,9 @@ quartus_pgm -m JTAG -o "p;prj\output_files\eth_sdram_lcd.sof"
 常用检查命令：
 
 ```powershell
-python -m py_compile tools\send_image.py tools\send_dataset.py
+python -m compileall -q model tools
+python model\validate_fpga.py path\to\Dataset `
+  --limit-per-class 1 --no-qat
 python tools\send_dataset.py path\to\Dataset `
   --bind-ip 192.168.1.102 `
   --pipeline-depth 1 `
@@ -457,5 +487,6 @@ python tools\send_dataset.py path\to\Dataset `
   分包延迟。
 - FPGA 的两个 PLL 已全部占用。
 - 125 MHz RGMII 接收时钟域的时序余量较小。
-- 训练好的权重文件默认存放在本仓库之外。
+- 训练数据集和 PyTorch 检查点不纳入版本管理；可直接使用的 FPGA 部署
+  权重位于 `model/fpga_weights/`。
 - RTL 和引脚约束面向当前 Cyclone IV 开发板，迁移到其他板卡时需要适配。

@@ -43,6 +43,7 @@ The development board used is the Zhengdian Atom Pioneer V2. The project program
 - [Measured Results](#measured-results)
 - [FPGA Resource Utilization](#fpga-resource-utilization)
 - [Requirements](#requirements)
+- [Training and Weight Export](#training-and-weight-export)
 - [Quick Start](#quick-start)
 - [Ethernet Speed Selection](#ethernet-speed-selection)
 - [Dataset Benchmark](#dataset-benchmark)
@@ -244,14 +245,36 @@ approximately `0.090 ns`; both PLLs are occupied.
 python -m pip install pillow numpy matplotlib
 ```
 
-The default scripts expect the QAT deployment files in the sibling project:
+The UDP scripts use the versioned repository-local QAT deployment archive by
+default:
 
 ```text
-../lenet/fpga_weights/fpga_deploy.npz
-../lenet/fpga_weights/scales.txt
+model/fpga_weights/fpga_deploy.npz
 ```
 
-Use `--weights` and `--scales` to select another location.
+Training and QAT export additionally require PyTorch:
+
+```powershell
+python -m pip install -r model\requirements.txt
+```
+
+## Training and Weight Export
+
+The core LeNet pipeline is included in [`model/`](model/README.md). It uses the
+same RGB565, 227-to-32 sampling, and integer grayscale path as the RTL.
+
+```powershell
+# FP32 training, QAT fine-tuning, conversion, and FPGA export
+python model\train_and_export.py C:\path\to\Dataset
+
+# Bit-accurate CPU verification of the exported FPGA archive
+python model\validate_fpga.py C:\path\to\Dataset --limit-per-class 1000
+```
+
+The dataset and PyTorch checkpoints are intentionally ignored by Git. The
+compact `fpga_deploy.npz` used by the board remains versioned. See the
+[model pipeline guide](model/README.md) for stage-specific commands and the
+deployment format.
 
 ## Quick Start
 
@@ -408,6 +431,13 @@ packet cannot silently shift the remainder of a frame.
 │   └── sdram/                   # SDRAM controller and FIFOs
 ├── prj/                         # Quartus project, constraints, and IP
 ├── sim/                         # ModelSim testbenches and vectors
+├── model/
+│   ├── preprocess.py            # FPGA-exact image preprocessing
+│   ├── lenet.py                 # Model definitions and dataset loader
+│   ├── train_and_export.py      # FP32 training and QAT pipeline
+│   ├── export_fpga_qat.py       # QAT-v2 FPGA weight exporter
+│   ├── validate_fpga.py         # Bit-accurate CPU model verification
+│   └── fpga_weights/            # Versioned deployment archive
 ├── examples/
 │   └── images/                  # Small inputs for a quick hardware check
 ├── results/
@@ -436,7 +466,9 @@ The project verifies the data path at several levels:
 Common checks:
 
 ```powershell
-python -m py_compile tools\send_image.py tools\send_dataset.py
+python -m compileall -q model tools
+python model\validate_fpga.py path\to\Dataset `
+  --limit-per-class 1 --no-qat
 python tools\send_dataset.py path\to\Dataset `
   --bind-ip 192.168.1.102 `
   --pipeline-depth 1 `
@@ -466,6 +498,7 @@ benchmark and fix the data-path mismatch before interpreting accuracy.
   may still be required in 100 Mbps mode.
 - Both FPGA PLLs are occupied.
 - Timing margin in the 125 MHz RGMII receive domain is tight.
-- The trained weight archive is expected outside this repository by default.
+- Training datasets and PyTorch checkpoints are not versioned; the ready-to-use
+  FPGA deployment archive is included under `model/fpga_weights/`.
 - The RTL and pin constraints target the specified Cyclone IV development
   board and are not portable without adaptation.

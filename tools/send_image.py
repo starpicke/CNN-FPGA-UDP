@@ -28,9 +28,9 @@ TIMED_RESULT_BYTES = 25
 PREVIOUS_RESULT_BYTES = 13
 LEGACY_RESULT_BYTES = 9
 ACCEL_CLOCK_HZ = 100_000_000
-MYPRJ_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_WEIGHTS = MYPRJ_DIR / "lenet" / "fpga_weights" / "fpga_deploy.npz"
-DEFAULT_SCALES = MYPRJ_DIR / "lenet" / "fpga_weights" / "scales.txt"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_WEIGHTS = PROJECT_ROOT / "model" / "fpga_weights" / "fpga_deploy.npz"
+DEFAULT_SCALES = PROJECT_ROOT / "model" / "fpga_weights" / "scales.txt"
 
 
 def image_to_rgb565(path: Path) -> bytes:
