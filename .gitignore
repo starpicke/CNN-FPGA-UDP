@@ -1,0 +1,49 @@
+# Quartus 编译输出
+db/
+prj/db/
+prj/output_files/
+prj/incremental_db/
+prj/greybox_tmp/
+prj/ipcore/greybox_tmp/
+prj/*.bak
+prj/*.qws
+*.qws
+*.qdf
+
+# ModelSim 仿真工作目录
+sim/work*/
+work*/
+transcript
+sim/*.wlf
+sim/vsim.wlf
+vsim.wlf
+
+# 临时文件
+tmp/
+*.tmp
+*.temp
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 操作系统
+.DS_Store
+Thumbs.db
+
+# 测试数据 (大文件,不提交)
+tools/Negative/
+tools/Positive/
+tools/*.csv
+
+# 编译日志
+*.log

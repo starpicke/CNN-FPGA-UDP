@@ -1,0 +1,151 @@
+set_global_assignment -name RESERVE_DATA0_AFTER_CONFIGURATION "USE AS REGULAR IO"
+# 227x227 RGB565 UDP input -> gray 32x32 -> pipelined W8A16 LeNet result
+
+set_global_assignment -name FAMILY "Cyclone IV E"
+set_global_assignment -name DEVICE EP4CE10F17C8
+set_global_assignment -name TOP_LEVEL_ENTITY eth_sdram_lcd
+set_global_assignment -name FITTER_EFFORT "STANDARD FIT"
+set_global_assignment -name OPTIMIZE_HOLD_TIMING ALL_PATHS
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 13.1
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+set_global_assignment -name USE_CONFIGURATION_DEVICE OFF
+set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
+
+# Board clock and reset
+set_location_assignment PIN_M2 -to sys_clk
+set_location_assignment PIN_M1 -to sys_rst_n
+set_location_assignment PIN_E16 -to key0_n
+set_location_assignment PIN_D11 -to led[0]
+set_location_assignment PIN_C11 -to led[1]
+set_location_assignment PIN_E10 -to led[2]
+set_location_assignment PIN_F9 -to led[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sys_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sys_rst_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to key0_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to led
+
+# RGMII Ethernet interface
+set_location_assignment PIN_E1 -to eth_rxc
+set_location_assignment PIN_A4 -to eth_rx_ctl
+set_location_assignment PIN_B4 -to eth_rxd[0]
+set_location_assignment PIN_A3 -to eth_rxd[1]
+set_location_assignment PIN_B3 -to eth_rxd[2]
+set_location_assignment PIN_A2 -to eth_rxd[3]
+set_location_assignment PIN_A5 -to eth_txc
+set_location_assignment PIN_B5 -to eth_tx_ctl
+set_location_assignment PIN_B6 -to eth_txd[0]
+set_location_assignment PIN_A6 -to eth_txd[1]
+set_location_assignment PIN_B7 -to eth_txd[2]
+set_location_assignment PIN_A7 -to eth_txd[3]
+set_location_assignment PIN_E5 -to eth_rst_n
+
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_rxc
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_rx_ctl
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_rxd
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_txc
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_tx_ctl
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_txd
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to eth_rst_n
+
+# SDRAM is retained for later use (currently initialized/refreshed but idle)
+set_location_assignment PIN_B14 -to sdram_clk
+set_location_assignment PIN_G11 -to sdram_ba[0]
+set_location_assignment PIN_F13 -to sdram_ba[1]
+set_location_assignment PIN_J12 -to sdram_cas_n
+set_location_assignment PIN_F16 -to sdram_cke
+set_location_assignment PIN_K11 -to sdram_ras_n
+set_location_assignment PIN_J13 -to sdram_we_n
+set_location_assignment PIN_K10 -to sdram_cs_n
+set_location_assignment PIN_J14 -to sdram_dqm[0]
+set_location_assignment PIN_G15 -to sdram_dqm[1]
+set_location_assignment PIN_F11 -to sdram_addr[0]
+set_location_assignment PIN_E11 -to sdram_addr[1]
+set_location_assignment PIN_D14 -to sdram_addr[2]
+set_location_assignment PIN_C14 -to sdram_addr[3]
+set_location_assignment PIN_A14 -to sdram_addr[4]
+set_location_assignment PIN_A15 -to sdram_addr[5]
+set_location_assignment PIN_B16 -to sdram_addr[6]
+set_location_assignment PIN_C15 -to sdram_addr[7]
+set_location_assignment PIN_C16 -to sdram_addr[8]
+set_location_assignment PIN_D15 -to sdram_addr[9]
+set_location_assignment PIN_F14 -to sdram_addr[10]
+set_location_assignment PIN_D16 -to sdram_addr[11]
+set_location_assignment PIN_F15 -to sdram_addr[12]
+set_location_assignment PIN_P14 -to sdram_data[0]
+set_location_assignment PIN_M12 -to sdram_data[1]
+set_location_assignment PIN_N14 -to sdram_data[2]
+set_location_assignment PIN_L12 -to sdram_data[3]
+set_location_assignment PIN_L13 -to sdram_data[4]
+set_location_assignment PIN_L14 -to sdram_data[5]
+set_location_assignment PIN_L11 -to sdram_data[6]
+set_location_assignment PIN_K12 -to sdram_data[7]
+set_location_assignment PIN_G16 -to sdram_data[8]
+set_location_assignment PIN_J11 -to sdram_data[9]
+set_location_assignment PIN_J16 -to sdram_data[10]
+set_location_assignment PIN_J15 -to sdram_data[11]
+set_location_assignment PIN_K16 -to sdram_data[12]
+set_location_assignment PIN_K15 -to sdram_data[13]
+set_location_assignment PIN_L16 -to sdram_data[14]
+set_location_assignment PIN_L15 -to sdram_data[15]
+
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_clk
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to sdram_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_ba
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_cas_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_cke
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_ras_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_we_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_cs_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_dqm
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_addr
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to sdram_data
+
+# RTL
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/udp/udp_tx.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/udp/udp_rx.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/udp/udp.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/gmii_to_rgmii/rgmii_tx.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/gmii_to_rgmii/rgmii_rx.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/gmii_to_rgmii/rgmii_rx_1g.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/gmii_to_rgmii/gmii_to_rgmii.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/arp/crc32_d8.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/arp/arp_tx.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/arp/arp_rx.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/arp/arp.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/eth_ctrl.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_top/eth_top.v
+set_global_assignment -name VERILOG_FILE ../rtl/image_gray_32x32.v
+set_global_assignment -name VERILOG_FILE ../rtl/lenet_accel.v
+set_global_assignment -name VERILOG_FILE ../rtl/lenet_udp_app.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/wrfifo.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/sdram_top.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/sdram_para.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/sdram_fifo_ctrl.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/sdram_data.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/sdram_ctrl.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/sdram_controller.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/sdram_cmd.v
+set_global_assignment -name VERILOG_FILE ../rtl/sdram/rdfifo.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_sdram_lcd.v
+set_global_assignment -name VERILOG_FILE ../rtl/eth_speed_ctrl.v
+
+# Board-specific PLL and DDR I/O primitives
+set_global_assignment -name QIP_FILE ipcore/ddo_x4.qip
+set_global_assignment -name QIP_FILE ipcore/ddo_x1.qip
+set_global_assignment -name QIP_FILE ipcore/ddi_x4.qip
+set_global_assignment -name QIP_FILE ipcore/ddi_x1.qip
+set_global_assignment -name QIP_FILE ipcore/pll_clk.qip
+set_global_assignment -name VERILOG_FILE ipcore/rgmii_rx_pll.v
+
+set_global_assignment -name SDC_FILE eth_sdram_lcd.sdc
+
+set_global_assignment -name LAST_QUARTUS_VERSION "18.0.0 Standard Edition"
+set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
+set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
+set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
+
+
+
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
