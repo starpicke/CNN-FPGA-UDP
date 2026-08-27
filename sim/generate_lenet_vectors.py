@@ -7,13 +7,13 @@ import numpy as np
 
 
 SIM_DIR = Path(__file__).resolve().parent
-ROOT = SIM_DIR.parents[1]
-sys.path.insert(0, str(ROOT / "59_eth_sdram_lcd" / "tools"))
+ROOT = SIM_DIR.parent
+sys.path.insert(0, str(ROOT / "tools"))
 
 from lenet_deploy import build_weight_words, fixed_inference
 
 
-weights_path = ROOT / "lenet" / "fpga_weights" / "fpga_deploy.npz"
+weights_path = ROOT / "model" / "fpga_weights" / "fpga_deploy.npz"
 words, _ = build_weight_words(weights_path)
 (SIM_DIR / "lenet_weights.hex").write_text(
     "".join(f"{int(word):04x}\n" for word in words), encoding="ascii"

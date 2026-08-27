@@ -4,7 +4,7 @@
 //   "WGHT" + uint32_be(word_count), followed by word_count big-endian words
 //   "IMGP" + offset_be32 + frame_id_be32 + length_be16 + RGB565 chunk
 // Responses:
-//   "QAT2" + checksum after the padded 61440-word image reaches SDRAM
+//   "QAT2" + checksum after the padded 31232-word image reaches SDRAM
 //   "ACK!"/"NAK!" + frame_id for packetized images
 //   "LNET" + frame_id + label + score + hashes + inference_cycles
 
@@ -12,6 +12,7 @@ module lenet_udp_app(
     input             clk,
     input             accel_clk,
     input             rst_n,
+    input             accel_rst_n,
 
     input             udp_rec_en,
     input      [7:0]  udp_rec_data,
@@ -49,7 +50,7 @@ localparam [3:0] RX_PDROP  = 4'd8;
 localparam [31:0] MAGIC_WGHT = 32'h57_47_48_54;
 localparam [31:0] MAGIC_IMAG = 32'h49_4d_41_47;
 localparam [31:0] MAGIC_IMGP = 32'h49_4d_47_50;
-localparam [31:0] WEIGHT_WORDS = 32'd61440;
+localparam [31:0] WEIGHT_WORDS = 32'd31232;
 localparam [16:0] IMAGE_BYTES = 17'd103058;
 
 reg [3:0] rx_state;
@@ -63,6 +64,7 @@ reg        weight_byte_phase;
 reg [7:0]  weight_hi;
 reg [31:0] weight_checksum;
 reg        upload_error;
+reg        upload_blocked;
 reg [11:0] flush_timer;
 reg [16:0] image_byte_count;
 reg        weights_loaded;
@@ -75,7 +77,11 @@ reg [31:0] packet_offset_shift;
 reg [31:0] packet_frame_shift;
 reg [15:0] packet_length_shift;
 reg        packet_offset_zero;
+reg        packet_offset_valid;
+reg [16:0] packet_remaining_capacity;
 reg        packet_start_allowed;
+reg        packet_continue_allowed;
+reg        packet_abandoned_frame;
 reg [31:0] packet_offset;
 reg [15:0] packet_length;
 reg        packet_is_last;
@@ -169,7 +175,7 @@ image_gray_32x32 u_image_gray_32x32 (
 lenet_accel u_lenet_accel (
     .clk            (accel_clk),
     .gray_clk       (clk),
-    .rst_n          (rst_n),
+    .rst_n          (accel_rst_n),
     .gray_we        (gray_we),
     .gray_addr      (gray_addr),
     .gray_data      (gray_data),
@@ -193,8 +199,8 @@ lenet_accel u_lenet_accel (
 
 // Toggle-based clock-domain crossings cannot lose a one-cycle pulse.  The
 // multi-bit result is stable before done_toggle crosses back to the UDP clock.
-always @(posedge accel_clk or negedge rst_n) begin
-    if (!rst_n) begin
+always @(posedge accel_clk or negedge accel_rst_n) begin
+    if (!accel_rst_n) begin
         start_sync_0  <= 2'b00;
         start_sync_1  <= 2'b00;
         start_seen    <= 2'b00;
@@ -346,6 +352,7 @@ always @(posedge clk or negedge rst_n) begin
         weight_hi          <= 8'd0;
         weight_checksum    <= 32'd0;
         upload_error       <= 1'b0;
+        upload_blocked     <= 1'b0;
         flush_timer        <= 12'd0;
         image_byte_count   <= 17'd0;
         weights_loaded     <= 1'b0;
@@ -355,7 +362,11 @@ always @(posedge clk or negedge rst_n) begin
         packet_frame_shift <= 32'd0;
         packet_length_shift <= 16'd0;
         packet_offset_zero <= 1'b0;
+        packet_offset_valid <= 1'b0;
+        packet_remaining_capacity <= 17'd0;
         packet_start_allowed <= 1'b0;
+        packet_continue_allowed <= 1'b0;
+        packet_abandoned_frame <= 1'b0;
         packet_offset      <= 32'd0;
         packet_length      <= 16'd0;
         packet_is_last     <= 1'b0;
@@ -505,9 +516,23 @@ always @(posedge clk or negedge rst_n) begin
                             received_words    <= 32'd0;
                             weight_byte_phase <= 1'b0;
                             weight_checksum   <= 32'd0;
-                            upload_error      <= !init_sync_1;
-                            weights_loaded    <= 1'b0;
-                            sdram_wr_load     <= 1'b1;
+                            // Never overwrite the SDRAM weight image while an
+                            // inference is active or queued.  Consume and
+                            // reject the upload so the UDP parser stays
+                            // aligned, while preserving the known-good model.
+                            upload_blocked    <= !init_sync_1
+                                                 || busy_sync_1
+                                                 || frame_queued
+                                                 || start_inflight;
+                            upload_error      <= !init_sync_1
+                                                 || busy_sync_1
+                                                 || frame_queued
+                                                 || start_inflight;
+                            if (init_sync_1 && !busy_sync_1
+                                && !frame_queued && !start_inflight) begin
+                                weights_loaded <= 1'b0;
+                                sdram_wr_load  <= 1'b1;
+                            end
                             rx_state          <= RX_WHDR;
                         end
                         else if ({magic_shift[23:0], udp_rec_data} == MAGIC_IMAG) begin
@@ -530,7 +555,11 @@ always @(posedge clk or negedge rst_n) begin
                             packet_frame_shift  <= 32'd0;
                             packet_length_shift <= 16'd0;
                             packet_offset_zero  <= 1'b0;
+                            packet_offset_valid <= 1'b0;
+                            packet_remaining_capacity <= 17'd0;
                             packet_start_allowed <= 1'b0;
+                            packet_continue_allowed <= 1'b0;
+                            packet_abandoned_frame <= 1'b0;
                             packet_bytes_remaining <= 16'd0;
                             packet_accept       <= 1'b0;
                             rx_state            <= RX_PHDR;
@@ -566,7 +595,10 @@ always @(posedge clk or negedge rst_n) begin
                         weight_byte_phase <= 1'b0;
                         weight_checksum <= weight_checksum
                                            + {weight_hi, udp_rec_data};
-                        if (!sdram_wr_full) begin
+                        if (upload_blocked) begin
+                            // Deliberately discard a conflicting upload.
+                        end
+                        else if (!sdram_wr_full) begin
                             sdram_wr_data <= {weight_hi, udp_rec_data};
                             sdram_wr_en   <= 1'b1;
                         end
@@ -644,6 +676,20 @@ always @(posedge clk or negedge rst_n) begin
                     else if (packet_header_count < 4'd8) begin
                         packet_frame_shift <= {packet_frame_shift[23:0],
                                                udp_rec_data};
+                        if (packet_header_count == 4'd4) begin
+                            // The offset shifter has been stable since the
+                            // previous cycle.  Validate it and subtract it
+                            // from the fixed image size while the four frame
+                            // ID bytes are still arriving.  The final header
+                            // byte then has no 32-bit add/compare path into
+                            // packet_accept or current_frame_packetized.
+                            packet_offset_valid <= !packet_offset_shift[31:17]
+                                                   && !packet_offset_shift[0]
+                                                   && (packet_offset_shift[16:0]
+                                                       <= IMAGE_BYTES);
+                            packet_remaining_capacity <= IMAGE_BYTES
+                                                         - packet_offset_shift[16:0];
+                        end
                         if (packet_header_count == 4'd7) begin
                             // Register the response ID before length checking.
                             // Keeping this 32-bit datapath out of the deeply
@@ -651,6 +697,17 @@ always @(posedge clk or negedge rst_n) begin
                             // reliable 125-MHz Gigabit operation.
                             nack_frame_id_latch <= {
                                 packet_frame_shift[23:0], udp_rec_data};
+                            packet_continue_allowed <= !packet_offset_zero
+                                && packet_frame_active
+                                && ({packet_frame_shift[23:0], udp_rec_data}
+                                    == current_frame_id)
+                                && (packet_offset_shift[16:0]
+                                    == expected_image_offset);
+                            packet_abandoned_frame <= packet_offset_zero
+                                && packet_frame_active
+                                && (current_frame_id
+                                    != {packet_frame_shift[23:0], udp_rec_data})
+                                && !nack_reported;
                             if (packet_offset_zero) begin
                                 current_frame_id <= {
                                     packet_frame_shift[23:0], udp_rec_data};
@@ -673,32 +730,26 @@ always @(posedge clk or negedge rst_n) begin
                             packet_offset       <= packet_offset_shift;
                             packet_length       <= {packet_length_shift[7:0],
                                                     udp_rec_data};
-                            packet_is_last      <= ((packet_offset_shift
-                                                     + {16'd0,
-                                                        packet_length_shift[7:0],
-                                                        udp_rec_data})
-                                                    == IMAGE_BYTES);
+                            packet_is_last      <= ({1'b0,
+                                                     packet_length_shift[7:0],
+                                                     udp_rec_data}
+                                                    == packet_remaining_capacity);
                             packet_bytes_remaining <= {
                                 packet_length_shift[7:0], udp_rec_data};
 
-                            if (({packet_length_shift[7:0], udp_rec_data}
-                                 != 16'd0)
-                                && ({packet_length_shift[7:0], udp_rec_data}
-                                    <= 16'd1458)
-                                && !packet_offset_shift[31:17]
-                                && !packet_offset_shift[0]
-                                && !udp_rec_data[0]
-                                && ((packet_offset_shift
-                                     + {16'd0, packet_length_shift[7:0],
-                                        udp_rec_data}) <= IMAGE_BYTES)) begin
-                                if (packet_offset_zero) begin
+                            if (packet_offset_zero) begin
+                                // Offset zero is intrinsically in range; keep
+                                // this new-frame path independent of the wide
+                                // offset datapath so it meets 125 MHz.
+                                if (({packet_length_shift[7:0], udp_rec_data}
+                                     != 16'd0)
+                                    && ({packet_length_shift[7:0], udp_rec_data}
+                                        <= 16'd1458)
+                                    && !udp_rec_data[0]) begin
                                     // A new offset-zero packet also recovers
                                     // from a previous frame whose final UDP
                                     // datagram was lost.
-                                    if (packet_frame_active
-                                        && (current_frame_id
-                                            != packet_frame_shift)
-                                        && !nack_reported) begin
+                                    if (packet_abandoned_frame) begin
                                         nack_pending <= 1'b1;
                                     end
                                     if (packet_start_allowed) begin
@@ -716,11 +767,26 @@ always @(posedge clk or negedge rst_n) begin
                                         rx_state <= RX_PDATA;
                                     end
                                 end
-                                else if (packet_frame_active
-                                         && (packet_frame_shift
-                                             == current_frame_id)
-                                         && (packet_offset_shift[16:0]
-                                             == expected_image_offset)) begin
+                                else begin
+                                    if (!nack_reported) begin
+                                        nack_pending <= 1'b1;
+                                    end
+                                    nack_reported <= 1'b1;
+                                    packet_frame_active <= 1'b0;
+                                    packet_accept <= 1'b0;
+                                    rx_state <= RX_PDROP;
+                                end
+                            end
+                            else if (({packet_length_shift[7:0], udp_rec_data}
+                                      != 16'd0)
+                                     && ({packet_length_shift[7:0], udp_rec_data}
+                                         <= 16'd1458)
+                                     && !udp_rec_data[0]
+                                     && packet_offset_valid
+                                     && ({1'b0, packet_length_shift[7:0],
+                                          udp_rec_data}
+                                         <= packet_remaining_capacity)) begin
+                                if (packet_continue_allowed) begin
                                     packet_accept <= 1'b1;
                                     rx_state <= RX_PDATA;
                                 end
@@ -753,8 +819,29 @@ always @(posedge clk or negedge rst_n) begin
                     if (packet_bytes_remaining == 16'd1) begin
                         packet_bytes_remaining <= 16'd0;
                         packet_accept     <= 1'b0;
-                        rx_state          <= RX_MAGIC;
-                        if (packet_accept) begin
+                        // Do not re-arm the magic parser merely because the
+                        // declared chunk length has elapsed.  A longer actual
+                        // UDP payload could otherwise make its trailing bytes
+                        // look like a new WGHT/IMGP command.  Commit the chunk
+                        // only when this byte is also the real datagram end;
+                        // otherwise invalidate the frame and drain to pkt_done.
+                        if (udp_rec_pkt_done
+                            && (udp_rec_byte_num
+                                == packet_length + 16'd14)) begin
+                            rx_state <= RX_MAGIC;
+                        end
+                        else begin
+                            rx_state <= RX_PDROP;
+                            packet_frame_active <= 1'b0;
+                            nack_reported <= 1'b1;
+                            if (!nack_reported) begin
+                                packet_end_nack_request <= 1'b1;
+                                packet_end_frame_id <= current_frame_id;
+                            end
+                        end
+                        if (packet_accept && udp_rec_pkt_done
+                            && (udp_rec_byte_num
+                                == packet_length + 16'd14)) begin
                             // Accepted nonzero packets are required to match
                             // the running offset, while an offset-zero header
                             // resets it.  Incrementing the registered running

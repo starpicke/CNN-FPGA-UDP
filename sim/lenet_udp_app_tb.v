@@ -31,6 +31,7 @@ module lenet_accel(
     output rd_load, output rd_valid, output rd_en, input [15:0] rd_data,
     input rd_empty, output reg busy, output reg done,
     output reg result_label, output reg signed [31:0] result_score,
+    output reg [31:0] result_cycles,
     output reg [31:0] debug_weight_hash, output reg [31:0] debug_gray_hash
     );
 integer busy_count;
@@ -41,6 +42,7 @@ always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
         busy <= 0; busy_count <= 0; done <= 0; result_label <= 0;
         result_score <= 0; debug_weight_hash <= 32'h12345678;
+        result_cycles <= 32'h01020304;
         debug_gray_hash <= 32'h89abcdef;
     end
     else begin
@@ -61,7 +63,7 @@ end
 endmodule
 
 module lenet_udp_app_tb;
-reg clk, rst_n;
+reg clk, rst_n, accel_rst_n;
 reg accel_clk;
 reg udp_rec_en;
 reg [7:0] udp_rec_data;
@@ -88,7 +90,7 @@ integer word_count;
 integer i;
 integer errors;
 integer result_number;
-reg [7:0] response [0:20];
+reg [7:0] response [0:24];
 
 lenet_udp_app dut(.*);
 // Exercise the worst-case Gigabit application clock against the independent
@@ -190,12 +192,13 @@ task receive_response;
 endtask
 
 initial begin
-    clk=0; accel_clk=0; rst_n=0; udp_rec_en=0; udp_rec_data=0;
+    clk=0; accel_clk=0; rst_n=0; accel_rst_n=0;
+    udp_rec_en=0; udp_rec_data=0;
     udp_rec_pkt_done=0; udp_rec_byte_num=0; udp_tx_req=0;
     udp_tx_done=0; sdram_wr_full=0; sdram_wr_idle=1;
     sdram_rd_data=0; sdram_rd_empty=1; sdram_init_done=1;
     word_count=0; errors=0; result_number=0;
-    #400 rst_n=1;
+    #400 rst_n=1; accel_rst_n=1;
 
     // Link-priming tokens are harmless and leave the magic parser aligned.
     send_byte("P"); send_byte("I"); send_byte("N"); send_byte("G");
@@ -206,10 +209,10 @@ initial begin
     repeat (4) @(posedge clk);
 
     send_byte("W"); send_byte("G"); send_byte("H"); send_byte("T");
-    send_byte(8'h00); send_byte(8'h00); send_byte(8'hf0); send_byte(8'h00);
+    send_byte(8'h00); send_byte(8'h00); send_byte(8'h7a); send_byte(8'h00);
     end_stream();
     repeat (20) @(posedge clk);
-    for (i = 0; i < 61440; i = i + 1) begin
+    for (i = 0; i < 31232; i = i + 1) begin
         send_byte(i[15:8]);
         send_byte(i[7:0]);
     end
@@ -217,12 +220,32 @@ initial begin
     receive_response(8);
     if ({response[0],response[1],response[2],response[3]} !== "QAT2"
         || {response[4],response[5],response[6],response[7]}
-           !== 32'h707f8800) begin
+           !== 32'h1d11c300) begin
         $display("FAIL ready response/tag/checksum");
         errors = errors + 1;
     end
-    if (word_count != 61440) begin
+    if (word_count != 31232) begin
         $display("FAIL uploaded words=%0d",word_count);
+        errors = errors + 1;
+    end
+
+    // An overlong datagram must be drained to its actual pkt_done.  Put the
+    // weight-upload magic in the undeclared tail: a parser that re-arms at the
+    // advertised payload boundary would consume it and corrupt alignment.
+    send_byte("I"); send_byte("M"); send_byte("G"); send_byte("P");
+    send_byte(8'h00); send_byte(8'h00); send_byte(8'h00); send_byte(8'h00);
+    send_byte(8'h00); send_byte(8'h00); send_byte(8'h00); send_byte(8'h63);
+    send_byte(8'h05); send_byte(8'h78);
+    for (i = 0; i < 1400; i = i + 1)
+        send_byte(8'h00);
+    send_byte("W"); send_byte("G"); send_byte("H");
+    send_packet_last("T", 16'd1418);
+    receive_response(8);
+    if ({response[0],response[1],response[2],response[3]} !== "NAK!"
+        || {response[4],response[5],response[6],response[7]} !== 32'd99
+        || dut.rx_state !== 4'd0 || !dut.weights_loaded
+        || word_count != 31232) begin
+        $display("FAIL overlong packet tail was not safely drained");
         errors = errors + 1;
     end
 
@@ -263,11 +286,29 @@ initial begin
         $display("FAIL frame 2 ACK");
         errors = errors + 1;
     end
+
+    // A model upload while either frame is active must be consumed but never
+    // reach SDRAM or clear the known-good weights.
+    send_byte("W"); send_byte("G"); send_byte("H"); send_byte("T");
+    send_byte(8'h00); send_byte(8'h00); send_byte(8'h7a); send_byte(8'h00);
+    end_stream();
+    for (i = 0; i < 31232; i = i + 1) begin
+        send_byte(i[15:8]);
+        send_byte(i[7:0]);
+    end
+    end_stream();
+    receive_response(4);
+    if ({response[0],response[1],response[2],response[3]} !== "ERR!"
+        || word_count != 31232 || !dut.weights_loaded) begin
+        $display("FAIL conflicting weight upload was not safely rejected");
+        errors = errors + 1;
+    end
+
     repeat (2) begin
         $display("TRACE waiting RESULT%0d t=%0t busy=%0d queued=%0d inflight=%0d rp=%0d", result_number + 1,
                  $time, dut.busy_sync_1, dut.frame_queued,
                  dut.inflight_frame_id, dut.result_pending);
-        receive_response(21);
+        receive_response(25);
         $display("TRACE got RESULT%0d t=%0t", result_number + 1, $time);
         result_number = result_number + 1;
         if ({response[0],response[1],response[2],response[3]} !== "LNET"
@@ -279,7 +320,9 @@ initial begin
             || {response[13],response[14],response[15],response[16]}
                !== 32'h12345678
             || {response[17],response[18],response[19],response[20]}
-               !== 32'h89abcdef) begin
+               !== 32'h89abcdef
+            || {response[21],response[22],response[23],response[24]}
+               !== 32'h01020304) begin
             $display("FAIL result response label=%0d score=%0d", response[8],
                      $signed({response[9],response[10],response[11],response[12]}));
             errors = errors + 1;
@@ -287,7 +330,7 @@ initial begin
     end
 
     if (errors == 0)
-        $display("PASS: UDP upload, two-frame pipeline and ordered result framing");
+        $display("PASS: UDP upload, overlong drain, two-frame pipeline and ordered result framing");
     else
         $display("FAIL: %0d protocol errors", errors);
     $finish;

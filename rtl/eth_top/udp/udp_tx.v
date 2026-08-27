@@ -363,7 +363,11 @@ always @(posedge clk or negedge rst_n) begin
                 else if(data_cnt == tx_data_num - 16'd1)begin
                     //如果发送的有效数据少于18个字节，在后面填补充位
                     //补充的值为最后一次发送的有效数据
-                    if(data_cnt + real_add_cnt < real_tx_data_num - 16'd1)
+                    // Padding is only needed below the Ethernet minimum.
+                    // Comparing the 5-bit padding counter directly avoids a
+                    // 16+5-bit adder on the 125-MHz data-count feedback path.
+                    if((tx_data_num < MIN_DATA_NUM)
+                       && (real_add_cnt < MIN_DATA_NUM - tx_data_num))
                         real_add_cnt <= real_add_cnt + 5'd1;  
                     else begin
                         skip_en <= 1'b1;

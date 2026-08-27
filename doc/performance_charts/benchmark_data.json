@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "date": "2026-07-21",
+    "date": "2026-08-20",
     "test_samples": 4000,
     "test_split": "C:/Users/30328/Desktop/myprj/lenet/test_split.txt",
     "preprocess": "RGB LANCZOS 227x227 -> RGB565 -> FPGA floor-coordinate 32x32 -> integer BT.601 gray",
@@ -8,7 +8,7 @@
     "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
     "pytorch": "2.10.0+cu130",
     "fpga": "EP4CE10F17C8N, accelerator=100 MHz, 4 MAC lanes",
-    "measurement_note": "CPU/GPU are model-only with preprocessed tensors resident on the target device. FPGA latency is measured UDP+FPGA round-trip; FPGA throughput is a historical same-RTL pipeline measurement. Values with estimated=true are carried over from the same RTL because retraining changed weights, not the datapath."
+    "measurement_note": "CPU/GPU are model-only with preprocessed tensors resident on the target device. The current FPGA platform bar is accelerator-only ModelSim plus post-fit STA prediction. The 4000-frame accuracy/latency CSV and optimization-history UDP values are explicitly retained as historical measurements from the previous RTL and are not current board results."
   },
   "platforms": [
     {
@@ -32,11 +32,11 @@
     {
       "name": "FPGA QAT",
       "batch": 1,
-      "latency_ms": 7.655,
-      "throughput_fps": 236.7274,
+      "latency_ms": 1.21065,
+      "throughput_fps": 826.0026,
       "accuracy_percent": 99.525,
-      "scope": "UDP+FPGA; throughput uses pipeline-depth=2",
-      "source": "existing CSV + historical same-RTL run"
+      "scope": "accelerator-only",
+      "source": "current RTL ModelSim + post-fit STA prediction"
     }
   ],
   "batch_scaling": {
@@ -103,26 +103,41 @@
     "mean_preprocess_ms": 6.888,
     "weight_hash": "0x585D92EB",
     "gray_hash_mismatch": 0,
-    "source": "results/reference/fpga_dataset_results_4000.csv, 2026-07-21 22:23:10"
+    "source": "historical board baseline: results/reference/fpga_dataset_results_4000.csv, 2026-07-21 22:23:10"
+  },
+  "current_rtl": {
+    "source": "ModelSim + Quartus post-fit STA; no current FPGA board attached",
+    "normal_cycles": 121065,
+    "normal_latency_ms": 1.21065,
+    "normal_capacity_fps": 826.0026,
+    "fifo_stall_cycles": 125266,
+    "fifo_stall_latency_ms": 1.25266,
+    "fifo_stall_capacity_fps": 798.3012,
+    "valid_weight_words": 31041,
+    "padded_sdram_words": 31232,
+    "weight_hash": "0x21D11DCD",
+    "upload_checksum": "0x374A278F",
+    "multivector_passed": 12,
+    "historical_csv_score_label_matches": 4000
   },
   "fpga_resources": {
     "device": "EP4CE10F17C8",
     "quartus_version": "18.0.0 Build 614",
-    "compile_date": "2026-07-21",
+    "compile_date": "2026-08-20",
     "source": "Quartus Fitter successful compilation",
     "items": [
       {
         "key": "logic_elements",
         "name_zh": "逻辑单元",
         "name_en": "Logic elements",
-        "used": 7045,
+        "used": 8098,
         "total": 10320
       },
       {
         "key": "registers",
         "name_zh": "专用逻辑寄存器",
         "name_en": "Dedicated registers",
-        "used": 4324,
+        "used": 4770,
         "total": 10320
       },
       {
@@ -133,10 +148,17 @@
         "total": 423936
       },
       {
+        "key": "m9k_blocks",
+        "name_zh": "M9K块",
+        "name_en": "M9K blocks",
+        "used": 44,
+        "total": 46
+      },
+      {
         "key": "multipliers",
         "name_zh": "9位乘法器",
         "name_en": "9-bit multipliers",
-        "used": 12,
+        "used": 16,
         "total": 46
       },
       {
@@ -193,8 +215,8 @@
       "estimated": false
     },
     {
-      "stage": "方案1最终",
-      "stage_en": "Final QAT",
+      "stage": "历史QAT实板",
+      "stage_en": "Historical QAT board",
       "accuracy_percent": 99.525,
       "udp_fpga_fps": 236.727402,
       "end_to_end_fps": 232.929540,

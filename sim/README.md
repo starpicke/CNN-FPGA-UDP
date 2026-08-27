@@ -12,3 +12,13 @@
 
 ModelSim/Questa work libraries, transcripts, and waveform databases are local
 build products and are ignored by Git.
+
+Run the complete self-checking regression from the repository root:
+
+```powershell
+pwsh -File sim\run_modelsim.ps1
+```
+
+The suite regenerates vectors from the repository-local deployment archive,
+runs the LeNet core both continuously and with FIFO starvation, and checks the
+UDP application, grayscale path, speed selector, and both RGMII modes.

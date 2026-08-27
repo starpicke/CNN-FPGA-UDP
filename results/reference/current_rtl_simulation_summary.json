@@ -1,0 +1,47 @@
+{
+  "date": "2026-08-20",
+  "status": "ModelSim and post-fit STA prediction; no current FPGA board attached",
+  "accelerator_clock_hz": 100000000,
+  "normal_fifo": {
+    "cycles": 121065,
+    "latency_ms": 1.21065,
+    "capacity_fps": 826.0025606079
+  },
+  "injected_fifo_stalls": {
+    "cycles": 125266,
+    "latency_ms": 1.25266,
+    "capacity_fps": 798.3012150144
+  },
+  "regression": {
+    "consecutive_vectors": 12,
+    "reset_between_frames": false,
+    "labels_scores_hashes_and_word_counts_matched": 12,
+    "historical_4000_csv_label_and_raw_score_matches": 4000,
+    "historical_4000_csv_cases": 4000
+  },
+  "deployment": {
+    "valid_words": 31041,
+    "padded_words": 31232,
+    "image_bytes": 62464,
+    "upload_checksum": "0x374A278F",
+    "ordered_weight_hash": "0x21D11DCD"
+  },
+  "quartus_fit": {
+    "device": "EP4CE10F17C8",
+    "logic_elements": 8098,
+    "combinational_functions": 6594,
+    "dedicated_registers": 4770,
+    "memory_bits": 235008,
+    "m9k_blocks": 44,
+    "embedded_multiplier_9bit_elements": 16,
+    "pins": 59,
+    "plls": 2
+  },
+  "quartus_sta": {
+    "slow_85c_accelerator_setup_slack_ns": 0.318,
+    "slow_85c_udp_125mhz_setup_slack_ns": 0.342,
+    "worst_hold_slack_all_corners_ns": 0.099,
+    "tns_ns": 0.0,
+    "scope": "constrained internal paths only; external SDRAM/RGMII I/O delays are not sign-off constrained"
+  }
+}

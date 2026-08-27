@@ -7,8 +7,10 @@ from pathlib import Path
 import numpy as np
 
 
-WEIGHT_WORDS = 61_395
-SDRAM_WORDS = 61_440
+WEIGHT_WORDS = 31_041
+# The controller writes fixed 256-word bursts, so the uploaded image must end
+# on a burst boundary.  31,041 effective words require 122 bursts.
+SDRAM_WORDS = 31_232
 QSHIFT = 24
 LAYER_NAMES = ("conv1", "conv2", "conv3", "fc1", "fc2")
 
@@ -53,8 +55,9 @@ def build_weight_words(
     """Return the 16-bit SDRAM stream consumed by ``lenet_accel.v``.
 
     Each output-channel record is ``bias_hi, bias_lo, mult_q24, weights...``.
-    The final 45 words are padding, retaining the existing 61440-word SDRAM
-    upload region and protocol.
+    Two signed INT8 weights occupy each 16-bit SDRAM word, low byte first.  An
+    odd final weight is paired with a zero high byte, and the complete image is
+    padded to a 256-word SDRAM burst boundary.
     """
     del scales_path  # Metadata is embedded atomically in fpga_deploy.npz.
     params = load_quantized(weights_path)
@@ -73,7 +76,15 @@ def build_weight_words(
             words.append((raw_bias >> 16) & 0xFFFF)
             words.append(raw_bias & 0xFFFF)
             words.append(int(multiplier[channel]) & 0xFFFF)
-            words.extend(int(value) & 0xFFFF for value in flat_weight[channel])
+            channel_weights = flat_weight[channel]
+            for index in range(0, len(channel_weights), 2):
+                low = int(channel_weights[index]) & 0xFF
+                high = (
+                    int(channel_weights[index + 1]) & 0xFF
+                    if index + 1 < len(channel_weights)
+                    else 0
+                )
+                words.append(low | (high << 8))
 
     if len(words) != WEIGHT_WORDS:
         raise AssertionError(f"expected {WEIGHT_WORDS} words, built {len(words)}")
@@ -87,10 +98,19 @@ def build_weight_payload(weights_path: Path, scales_path: Path | None = None) ->
 
 
 def normalize_gray(gray: np.ndarray, input_lut: np.ndarray) -> np.ndarray:
+    """Apply the exact affine input quantizer implemented by the RTL.
+
+    ``input_lut`` remains part of the deployment archive for diagnostics, but
+    the hardware uses this multiplier/shift form.  Keeping the software
+    reference on the same expression makes raw-score comparisons bit exact.
+    """
+    del input_lut
     gray_u8 = np.asarray(gray, dtype=np.uint8)
     if gray_u8.shape != (32, 32):
         raise ValueError(f"gray input must be 32x32, got {gray_u8.shape}")
-    return input_lut[gray_u8].astype(np.int16, copy=False)[None, :, :]
+    numerator = gray_u8.astype(np.int32) * 2257 - 285720
+    centered = np.maximum(numerator >> 12, -58).astype(np.int16)
+    return centered[None, :, :]
 
 
 def _requant_relu(acc: np.ndarray, multiplier: np.ndarray, maximum: int) -> np.ndarray:

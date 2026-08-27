@@ -19,17 +19,21 @@ wire busy;
 wire done;
 wire result_label;
 wire signed [31:0] result_score;
+wire [31:0] result_cycles;
 wire [31:0] debug_weight_hash;
 wire [31:0] debug_gray_hash;
 
-reg [15:0] weight_words [0:61439];
+reg [15:0] weight_words [0:31231];
 reg [7:0] gray_bytes [0:1023];
 integer read_pointer;
 integer index;
+reg stall_fifo;
+reg [5:0] stall_counter;
 reg signed [15:0] expected_input;
 reg signed [20:0] expected_numer;
 
-assign rd_empty = !rd_valid;
+wire injected_empty = stall_fifo && (stall_counter >= 6'd56);
+assign rd_empty = !rd_valid || injected_empty;
 
 lenet_accel dut (
     .clk            (clk),
@@ -51,6 +55,7 @@ lenet_accel dut (
     .done           (done),
     .result_label   (result_label),
     .result_score   (result_score),
+    .result_cycles  (result_cycles),
     .debug_weight_hash(debug_weight_hash),
     .debug_gray_hash(debug_gray_hash)
     );
@@ -59,6 +64,11 @@ always #40 clk = ~clk;
 
 // Behavioral model of the non-show-ahead SDRAM read FIFO.
 always @(posedge clk) begin
+    stall_counter <= stall_counter + 1'b1;
+    if (rd_en && injected_empty) begin
+        $display("FAIL: FIFO pop requested while empty");
+        $finish;
+    end
     if (rd_load)
         read_pointer <= 0;
     else if (rd_en) begin
@@ -81,6 +91,8 @@ initial begin
     weights_loaded = 1'b1;
     rd_data = 16'd0;
     read_pointer = 0;
+    stall_fifo = $test$plusargs("STALL_FIFO");
+    stall_counter = 6'd0;
 
     #400 rst_n = 1'b1;
     @(posedge clk);
@@ -110,23 +122,29 @@ initial begin
             $finish;
         end
     end
-    if (result_label !== 1'b1 || result_score !== 32'sd14665) begin
-        $display("FAIL: label=%0d score=%0d expected label=1 score=14665",
+    if (result_label !== 1'b1 || result_score !== 32'sd22091) begin
+        $display("FAIL: label=%0d score=%0d expected label=1 score=22091",
                  result_label, result_score);
         $finish;
     end
-    if (read_pointer != 61395) begin
-        $display("FAIL: consumed %0d weight words, expected 61395", read_pointer);
+    if (read_pointer != 31041) begin
+        $display("FAIL: consumed %0d weight words, expected 31041", read_pointer);
         $finish;
     end
-    if (debug_weight_hash !== 32'h43ebe517
+    if (debug_weight_hash !== 32'h21d11dcd
         || debug_gray_hash !== 32'h9f629aca) begin
         $display("FAIL: debug hashes weight=%08x gray=%08x",
                  debug_weight_hash, debug_gray_hash);
         $finish;
     end
-    $display("PASS: LeNet RTL label=%0d score=%0d, words=%0d",
-             result_label, result_score, read_pointer);
+    if ((!stall_fifo && result_cycles > 32'd147505)
+        || (stall_fifo && result_cycles > 32'd155000)) begin
+        $display("FAIL: cycle regression cycles=%0d stall_fifo=%0d",
+                 result_cycles, stall_fifo);
+        $finish;
+    end
+    $display("PASS: LeNet RTL label=%0d score=%0d, words=%0d cycles=%0d",
+             result_label, result_score, read_pointer, result_cycles);
     $finish;
 end
 

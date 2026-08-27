@@ -13,7 +13,7 @@
   <img alt="Model" src="https://img.shields.io/badge/Model-LeNet--5%20W8A16-2E8B57?style=flat-square"/>
   <img alt="Ethernet" src="https://img.shields.io/badge/Ethernet-100%20%2F%201000%20Mbps-E1812C?style=flat-square"/>
   <img alt="Accuracy" src="https://img.shields.io/badge/FPGA%20Accuracy-99.525%25-3A923A?style=flat-square"/>
-  <img alt="Core throughput" src="https://img.shields.io/badge/Core%20Throughput-264.78%20FPS-C03D3E?style=flat-square"/>
+  <img alt="Core throughput" src="https://img.shields.io/badge/Core%20Throughput-826.00%20FPS-C03D3E?style=flat-square"/>
 </p>
 
 ---
@@ -56,9 +56,10 @@ Cyclone IV `EP4CE10F17C8N`。电脑通过 UDP 发送一张 `227 × 227` RGB
 ## 项目特点
 
 - **完整 FPGA 图像通路：** `227 × 227 RGB565 → 32 × 32 灰度图 → LeNet → UDP结果`。
-- **基于 SDRAM 的模型部署：** 使用固定填充的 `61,440 × 16位` 镜像存储全部量化权重和元数据。
+- **基于 SDRAM 的模型部署：** 使用固定填充的 `31,232 × 16位` 镜像存储全部量化权重和元数据，每个 SDRAM 字打包两个 INT8 权重。
 - **QAT v2 部署格式：** 有符号 INT8 权重、INT16 激活、Q24 重量化乘数和整数 bias。
-- **四路 MAC 引擎：** 加速器每个时钟周期并行处理四组激活和权重乘法。
+- **分层四路 MAC 引擎：** C1/C3 并行计算一个 `2 × 2` pooling window 的四个空间位置，C5/FC 使用四路 K 维并行。
+- **卷积连续发射：** C1/C3 使用双 accumulator context 和独立后处理流水，重叠 MAC 排空、重量化、ReLU、pooling 与写回。
 - **权重与图像双缓冲：** SDRAM 预取与当前通道计算重叠，以太网接收与推理过程重叠。
 - **图像分包协议：** 每个图像包都携带帧号、字节偏移和负载长度。
 - **完整性检查：** 返回权重哈希和灰度哈希，可检测 SDRAM 重排和预处理不一致。
@@ -75,7 +76,7 @@ flowchart LR
     D --> E["RGB565 → 整数灰度"]
     E --> F["双 32 × 32 图像Bank"]
     G["QAT v2部署文件"] --> H["UDP权重上传"]
-    H --> I["SDRAM：61,440 × 16位字"]
+    H --> I["SDRAM：31,232 × 16位字"]
     I --> J["双权重Bank预取"]
     F --> K["100 MHz四路LeNet核心"]
     J --> K
@@ -108,7 +109,8 @@ flowchart LR
 | 激活精度 | 有符号 INT16 |
 | 加速器时钟 | 100 MHz |
 | 并行 MAC 路数 | 4 |
-| SDRAM 部署镜像 | 122,880字节 |
+| 有效部署数据流 | 31,041个16位字 |
+| 填充后 SDRAM 部署镜像 | 31,232字 / 62,464字节 |
 
 FPGA 使用 `raw_score >= 0` 作为正类判定条件。由于
 `sigmoid(logit) >= 0.5` 等价于 `logit >= 0`，因此硬件中不需要实现
@@ -153,7 +155,7 @@ Y = (77 × R8 + 150 × G8 + 29 × B8 + 128) >> 8
 4,000 个结果均具有正确的 SDRAM 权重哈希，并且每一帧的 FPGA 灰度哈希
 都与电脑端参考值一致。
 
-### FPGA纯推理
+### 当前 RTL 推理预测
 
 加速器纯推理时间由 RTL 从接受 `start` 开始计数，到产生 `done` 停止。
 该时间包含 `32 × 32` 输入复制、SDRAM 权重读取以及全部 LeNet 层，但
@@ -161,19 +163,23 @@ Y = (77 × R8 + 150 × G8 + 29 × B8 + 128) >> 8
 
 | 指标 | 结果 |
 |---|---:|
-| 测量样本 | 200张 |
-| 平均周期数 | 377,666.02 cycles |
-| 平均延迟 | **3.776660 ms** |
-| P50 / P95 | 3.776660 / 3.776660 ms |
-| 最小值 / 最大值 | 377,666 / 377,670 cycles |
-| 纯核心处理能力 | **264.784 FPS** |
-| 双帧 UDP 流水实测 | **260.558 FPS** |
-| 流水线相对核心上限效率 | **98.4%** |
-| 该轮端到端吞吐率 | 242.703 FPS |
+| 验证方式 | 12个连续 RTL 向量，帧间不复位 |
+| FIFO 正常供数 | **121,065 cycles / 1.21065 ms / 826.003 FPS** |
+| 注入 FIFO 断供 | 125,266 cycles / 1.25266 ms / 798.301 FPS |
+| 消耗的有效权重字 | 31,041 |
+| 有序权重哈希 | `0x21D11DCD` |
+| Quartus 目标时钟 | 100 MHz，时序已闭合 |
 
-在 100 MHz 下，4 个周期的波动仅为 40 ns，符合 SDRAM 刷新或仲裁产生的
-微小影响。使用双帧流水时，UDP 流水实测已经接近 LeNet 核心上限，因此
-当前主要吞吐瓶颈已经转移到加速器本身。
+以上是当前 RTL 的 ModelSim 与布局布线后 STA 预测，不是新版实板测量。
+12 个向量的标签、raw score、灰度哈希、权重哈希和字数均与冻结整数参考
+逐项一致。当前 RTL 精确软件参考还对历史 4,000 帧硬件 CSV 做了回放，
+`4,000 / 4,000` 的标签和 raw score 完全相同，因此数据流优化没有改变文档
+中的 `99.525%` 判定准确率。
+
+旧版实板记录为 `377,666` 周期（`264.784 FPS`），双帧 UDP 流水为
+`260.558 FPS`。这些数字仍作为历史板级基线保留，但对应旧权重格式和旧
+数据通路。当前核心周期数下降 **67.94%**、预测容量提升 **3.12倍**，达到
+四 MAC 算术下限的 85.9%；实际板级吞吐仍需重新连接 FPGA 后复测。
 
 ### CPU、GPU、QAT与PTQ对比
 
@@ -185,7 +191,7 @@ Y = (77 × R8 + 150 × G8 + 29 × B8 + 128) >> 8
 | Intel Core i9-13900HX，FP32 | 1 | 0.352 ms | 2,839.6 FPS | 99.525% |
 | RTX 4060 Laptop GPU，FP32 | 1 | 0.366 ms | 2,733.9 FPS | 99.525% |
 | RTX 4060 Laptop GPU，FP32 | 64 | 0.390 ms/batch | 163,901.5 images/s | 99.525% |
-| FPGA QAT，纯加速器 | 1 | 3.777 ms | 264.8 FPS | 99.525% |
+| FPGA QAT，当前RTL预测 | 1 | 1.211 ms | 826.0 FPS | 99.525% |
 
 | 量化方法 | 准确率 | 说明 |
 |---|---:|---|
@@ -204,15 +210,20 @@ Quartus Prime 18.0 已针对 `EP4CE10F17C8` 成功编译带硬件计时的设计
 
 | 资源 | 已使用 | 总量 | 占用率 |
 |---|---:|---:|---:|
-| 逻辑单元 | 7,045 | 10,320 | **68.3%** |
-| 专用逻辑寄存器 | 4,324 | 10,320 | 41.9% |
+| 逻辑单元 | 8,098 | 10,320 | **78.5%** |
+| 组合函数 | 6,594 | 10,320 | 63.9% |
+| 专用逻辑寄存器 | 4,770 | 10,320 | 46.2% |
 | 片上存储位 | 235,008 | 423,936 | 55.4% |
-| 9位嵌入式乘法器 | 12 | 46 | 26.1% |
+| M9K块 | 44 | 46 | **95.7%** |
+| 9位嵌入式乘法器 | 16 | 46 | 34.8% |
 | PLL | 2 | 2 | **100.0%** |
 | I/O引脚 | 59 | 180 | 32.8% |
 
-所有分析时钟域均通过时序检查，TNS 为零。最紧 setup slack 约为
-`0.090 ns`；两个 PLL 均已占用。
+所有已分析时钟域的寄存器路径均通过时序检查，TNS 为零。在 1.2 V、85 ℃
+慢速角下，100 MHz 加速器域最紧 setup slack 为 `+0.318 ns`，125 MHz
+UDP/RGMII 接收域为 `+0.342 ns`；所有工艺角中的最差 hold slack 为
+`+0.099 ns`。两个 PLL 均已占用。外部 SDRAM/RGMII 引脚延迟依赖板卡和
+外设数据手册，在没有实板参数时不宣称已经完成板级验证。
 
 <p align="center">
   <img alt="FPGA资源占用" src="doc/performance_charts/zh_CN/08_fpga_resource_utilization.png"/>
@@ -321,7 +332,10 @@ python tools\send_image.py path\to\next_image.jpg `
 |---|---|
 | `LED0`亮 | FPGA数据通路选择为100 Mbps |
 | `LED1`亮 | FPGA数据通路选择为1 Gbps |
-| 按下`KEY0` | 切换模式，并复位PHY约100 ms |
+| 按下`KEY0` | 切换模式，并同时复位PHY、UDP应用层、加速器和SDRAM控制器约100 ms |
+
+切速会主动丢弃未完成的图像/权重包并清除“模型已加载”标志。等待链路和
+SDRAM 重新初始化后，应重新运行发送端，让其先上传模型再发送图像。
 
 开发板没有通过 MDIO/MDC 控制 PHY 速率，因此 FPGA 选择的模式必须与
 PHY 和电脑网卡协商出的实际速率一致。即使 FPGA 数据通路模式错误，链路
@@ -390,7 +404,7 @@ quartus_pgm -m JTAG -o "p;prj\output_files\eth_sdram_lcd.sof"
 
 | 方向 | 消息 | 负载 |
 |---|---|---|
-| 电脑 → FPGA | `WGHT + word_count:u32` | 后续发送61,440个大端序16位字 |
+| 电脑 → FPGA | `WGHT + word_count:u32` | 后续发送31,232个大端序16位字 |
 | FPGA → 电脑 | `QAT2 + checksum:u32` | 确认实际收到的权重数据流 |
 | 电脑 → FPGA | `IMGP + offset:u32 + frame_id:u32 + length:u16` | 后续为一段RGB565图像数据 |
 | FPGA → 电脑 | `ACK! + frame_id:u32` | 完整帧已接收 |
@@ -471,6 +485,7 @@ python tools\send_dataset.py path\to\Dataset `
 ## 项目文档
 
 - [文档索引](doc/README.md)
+- [核心 RTL 模块设计文档](doc/modules/README.md)
 - [性能图与测试口径](doc/性能对比图.md)
 - [FPGA图像预处理](doc/图像预处理.md)
 - [优化方案与最终效果](doc/项目优化方案与最终效果.md)

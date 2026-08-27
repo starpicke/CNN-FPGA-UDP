@@ -90,7 +90,7 @@ def plot_platforms(data: dict, output: Path) -> None:
     annotate_bars(axes[0], bars, "{:.3f}")
 
     bars = axes[1].bar(names, throughput, color=colors, width=0.66)
-    axes[1].set_title("单帧/流水吞吐（越高越好）")
+    axes[1].set_title("单帧核心处理能力（越高越好）")
     axes[1].set_ylabel("images/s")
     axes[1].set_yscale("log")
     axes[1].grid(axis="y", which="both")
@@ -109,7 +109,7 @@ def plot_platforms(data: dict, output: Path) -> None:
         0.5,
         -0.02,
         "口径说明：CPU/GPU为预处理张量驻留设备后的FP32模型内核；"
-        "FPGA为UDP往返延迟，吞吐采用pipeline-depth=2历史同RTL实测。",
+        "FPGA为当前RTL纯核心ModelSim+STA预测（尚无新版实板复测）。",
         ha="center",
         fontsize=9,
         color="#4F5B66",
@@ -303,7 +303,8 @@ def plot_history(data: dict, output: Path) -> None:
     fig.text(
         0.5,
         -0.02,
-        "* 最终FPS沿用同一RTL/网络流水的历史实测；重新训练只改变权重。\n千兆早期虽快但准确率失真，不能作为有效最终方案。",
+        "* 本图仅保留旧版实板优化历史；不把当前826.0 FPS纯核心仿真预测冒充UDP实测。\n"
+        "千兆早期虽快但准确率失真，不能作为有效最终方案。",
         ha="center",
         fontsize=9,
         color="#4F5B66",
@@ -376,7 +377,7 @@ def plot_resources(data: dict, output: Path) -> None:
         0.99,
         0.02,
         f"来源：Quartus Fitter 成功编译报告，{resources['compile_date']}\n"
-        "PLL 已全部使用；逻辑单元占用 68%，仍有约 32% 余量。",
+        "PLL 已全部使用；M9K占用96%，逻辑单元占用78%。",
         transform=ax.transAxes,
         ha="right",
         va="bottom",

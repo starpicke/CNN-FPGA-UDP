@@ -31,7 +31,7 @@ def plot_platforms(data: dict, output: Path) -> None:
     annotate_bars(axes[0], bars, "{:.3f}")
 
     bars = axes[1].bar(names, throughput, color=colors, width=0.66)
-    axes[1].set_title("Single-frame / pipelined throughput")
+    axes[1].set_title("Single-frame core capacity")
     axes[1].set_ylabel("Images/s (log scale)")
     axes[1].set_yscale("log")
     axes[1].grid(axis="y", which="both")
@@ -50,7 +50,7 @@ def plot_platforms(data: dict, output: Path) -> None:
         0.5,
         -0.02,
         "Scope: CPU/GPU values are FP32 model-kernel measurements with preprocessed tensors resident on-device. "
-        "FPGA latency is UDP round-trip; throughput is the historical pipeline-depth=2 RTL measurement.",
+        "FPGA is the current accelerator-only ModelSim + STA prediction (not a new board result).",
         ha="center",
         fontsize=9,
         color="#4F5B66",
@@ -287,8 +287,8 @@ def plot_history(data: dict, output: Path) -> None:
     fig.text(
         0.5,
         -0.02,
-        "* Final FPS is carried over from a historical measurement of the same RTL/network pipeline; retraining\n"
-        "changed weights only. Early Gigabit results were fast but inaccurate and are not a valid final design.",
+        "* This chart retains only the previous board-optimization history; it does not present the current\n"
+        "826.0-FPS core simulation prediction as UDP throughput. Early inaccurate results are not valid finals.",
         ha="center",
         fontsize=9,
         color="#4F5B66",
@@ -369,7 +369,7 @@ def plot_resources(data: dict, output: Path) -> None:
         0.99,
         0.02,
         f"Source: successful Quartus Fitter compilation, {resources['compile_date']}\n"
-        "All PLLs are occupied; 68% of logic elements are used, leaving approximately 32% headroom.",
+        "All PLLs are occupied; 96% of M9Ks and 78% of logic elements are used.",
         transform=ax.transAxes,
         ha="right",
         va="bottom",

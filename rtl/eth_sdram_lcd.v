@@ -67,8 +67,36 @@ wire        sdram_rd_load;
 wire        sdram_rd_valid;
 wire        speed_1000;
 wire        eth_link_rst_n;
+wire        link_domains_async_n;
+reg  [1:0]  udp_reset_pipe;
+reg  [1:0]  accel_reset_pipe;
+wire        udp_app_rst_n;
+wire        accel_app_rst_n;
 
 assign rst_n = sys_rst_n & pll_locked;
+// A speed change switches the recovered-byte clock.  Hold the UDP parser,
+// accelerator, SDRAM FIFOs and controller in reset for the same 100-ms link
+// reset window so no partial frame/upload state survives the clock change.
+// The host must upload the model again after changing Ethernet speed.
+assign link_domains_async_n = rst_n & eth_link_rst_n;
+assign udp_app_rst_n = udp_reset_pipe[1];
+assign accel_app_rst_n = accel_reset_pipe[1];
+
+// Assert while the selected receive clock can be stopped, then release each
+// state machine only on its own clock domain.
+always @(posedge gmii_rx_clk or negedge link_domains_async_n) begin
+    if (!link_domains_async_n)
+        udp_reset_pipe <= 2'b00;
+    else
+        udp_reset_pipe <= {udp_reset_pipe[0], 1'b1};
+end
+
+always @(posedge clk_100m or negedge link_domains_async_n) begin
+    if (!link_domains_async_n)
+        accel_reset_pipe <= 2'b00;
+    else
+        accel_reset_pipe <= {accel_reset_pipe[0], 1'b1};
+end
 
 // The board LEDs are active low.  Two mutually exclusive indicators make
 // the selected Ethernet datapath visible even when the PHY link is down:
@@ -126,7 +154,8 @@ eth_top #(
 lenet_udp_app u_lenet_udp_app (
     .clk               (gmii_rx_clk),
     .accel_clk         (clk_100m),
-    .rst_n             (rst_n),
+    .rst_n             (udp_app_rst_n),
+    .accel_rst_n       (accel_app_rst_n),
     .udp_rec_en        (udp_rec_en),
     .udp_rec_data      (udp_rec_data),
     .udp_rec_pkt_done  (udp_rec_pkt_done),
@@ -153,12 +182,12 @@ lenet_udp_app u_lenet_udp_app (
 sdram_top u_sdram_top (
     .ref_clk           (clk_100m),
     .out_clk           (clk_100m_shift),
-    .rst_n             (rst_n),
+    .rst_n             (accel_app_rst_n),
     .wr_clk            (gmii_rx_clk),
     .wr_en             (sdram_wr_en),
     .wr_data           (sdram_wr_data),
     .wr_min_addr       (24'd0),
-    .wr_max_addr       (24'd61440),
+    .wr_max_addr       (24'd31232),
     .wr_len            (10'd256),
     .wr_load           (sdram_wr_load),
     .wr_full           (sdram_wr_full),
@@ -168,7 +197,7 @@ sdram_top u_sdram_top (
     .rd_data           (sdram_rd_data),
     .rd_empty          (sdram_rd_empty),
     .rd_min_addr       (24'd0),
-    .rd_max_addr       (24'd61440),
+    .rd_max_addr       (24'd31232),
     .rd_len            (10'd256),
     .rd_load           (sdram_rd_load),
     .sdram_read_valid  (sdram_rd_valid),

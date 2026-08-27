@@ -13,7 +13,7 @@
   <img alt="Model" src="https://img.shields.io/badge/Model-LeNet--5%20W8A16-2E8B57?style=flat-square"/>
   <img alt="Ethernet" src="https://img.shields.io/badge/Ethernet-100%20%2F%201000%20Mbps-E1812C?style=flat-square"/>
   <img alt="Accuracy" src="https://img.shields.io/badge/FPGA%20Accuracy-99.525%25-3A923A?style=flat-square"/>
-  <img alt="Core throughput" src="https://img.shields.io/badge/Core%20Throughput-264.78%20FPS-C03D3E?style=flat-square"/>
+  <img alt="Core throughput" src="https://img.shields.io/badge/Core%20Throughput-826.00%20FPS-C03D3E?style=flat-square"/>
 </p>
 
 ---
@@ -57,9 +57,10 @@ The development board used is the Zhengdian Atom Pioneer V2. The project program
 ## Highlights
 
 - **End-to-end FPGA image path:** `227 × 227 RGB565 → 32 × 32 grayscale → LeNet → UDP result`.
-- **SDRAM-backed deployment:** a padded `61,440 × 16-bit` image stores all quantized weights and metadata.
+- **SDRAM-backed deployment:** a padded `31,232 × 16-bit` image stores all quantized weights and metadata; two INT8 weights share each SDRAM word.
 - **QAT deployment format v2:** signed INT8 weights, INT16 activations, Q24 requantization multipliers, and integer biases.
-- **Four-lane MAC engine:** four activation/weight products are processed per accelerator cycle.
+- **Layer-aware four-lane MAC engine:** C1/C3 compute all four positions of one `2 × 2` pooling window in parallel; C5/FC use four-way K-dimension parallelism.
+- **Continuous convolution issue:** dual C1/C3 accumulator contexts and an independent post pipeline overlap MAC drain, requantization, ReLU, pooling, and writeback.
 - **Double-buffered weights and images:** SDRAM prefetch overlaps the current channel, while Ethernet reception overlaps inference.
 - **Packetized frames:** every image packet carries a frame ID, byte offset, and payload length.
 - **Integrity checks:** returned weight and grayscale hashes detect SDRAM reordering and preprocessing mismatches.
@@ -76,7 +77,7 @@ flowchart LR
     D --> E["RGB565 → integer grayscale"]
     E --> F["32 × 32 dual image banks"]
     G["QAT v2 deployment archive"] --> H["UDP weight upload"]
-    H --> I["SDRAM: 61,440 × 16-bit words"]
+    H --> I["SDRAM: 31,232 × 16-bit words"]
     I --> J["Dual weight-bank prefetch"]
     F --> K["100 MHz four-lane LeNet core"]
     J --> K
@@ -110,7 +111,8 @@ the other grayscale bank.
 | Activation precision | Signed INT16 |
 | Accelerator clock | 100 MHz |
 | Parallel MAC lanes | 4 |
-| SDRAM deployment image | 122,880 bytes |
+| Valid deployment stream | 31,041 16-bit words |
+| Padded SDRAM deployment image | 31,232 words / 62,464 bytes |
 
 The FPGA uses `raw_score >= 0` as the positive-class decision. Sigmoid is not
 required in hardware because `sigmoid(logit) >= 0.5` is equivalent to
@@ -157,7 +159,7 @@ The deployed FPGA was evaluated on a fixed 4,000-image test split:
 All 4,000 responses had the expected SDRAM weight hash, and the FPGA grayscale
 hash matched the PC reference for every frame.
 
-### Pure FPGA inference
+### Current RTL inference prediction
 
 Accelerator-only latency is counted in RTL from accepted `start` to `done`. It
 includes the `32 × 32` input copy, SDRAM weight reads, and all LeNet layers. It
@@ -166,20 +168,26 @@ transmission.
 
 | Metric | Result |
 |---|---:|
-| Measurement set | 200 images |
-| Mean cycles | 377,666.02 cycles |
-| Mean latency | **3.776660 ms** |
-| P50 / P95 | 3.776660 / 3.776660 ms |
-| Minimum / maximum | 377,666 / 377,670 cycles |
-| Pure-core capacity | **264.784 FPS** |
-| Measured two-frame UDP pipeline | **260.558 FPS** |
-| Pipeline efficiency vs. core limit | **98.4%** |
-| End-to-end throughput in that run | 242.703 FPS |
+| Verification | 12 consecutive RTL vectors, no reset between frames |
+| Normal FIFO | **121,065 cycles / 1.21065 ms / 826.003 FPS** |
+| Injected FIFO stalls | 125,266 cycles / 1.25266 ms / 798.301 FPS |
+| Valid weight words consumed | 31,041 |
+| Ordered weight hash | `0x21D11DCD` |
+| Quartus target clock | 100 MHz, timing closed |
 
-The four-cycle spread is only 40 ns at 100 MHz and is consistent with SDRAM
-refresh or arbitration effects. At pipeline depth 2, the measured UDP pipeline
-is already close to the LeNet core limit; the accelerator is now the primary
-throughput bottleneck.
+These are ModelSim and post-fit STA predictions for the current RTL, not a new
+board measurement. All 12 vectors matched the frozen integer reference exactly
+for label, raw score, grayscale hash, weight hash, and word count. In addition,
+the current software/RTL-exact reference reproduces the stored 4,000-frame
+hardware CSV labels and raw scores in all `4,000 / 4,000` cases, so the dataflow
+optimization does not change the documented `99.525%` decision accuracy.
+
+The previous hardware build measured `377,666` cycles (`264.784 FPS`) and a
+two-frame UDP pipeline of `260.558 FPS`. Those values remain useful as the
+historical board baseline, but they describe the old weight format and datapath.
+The current core reduces cycle count by **67.94%** and raises predicted core
+capacity by **3.12×**. It reaches 85.9% of the four-MAC arithmetic lower bound;
+board-level throughput still requires a fresh FPGA run.
 
 ### CPU, GPU, QAT, and PTQ context
 
@@ -192,7 +200,7 @@ measurements and should not be compared directly with FPGA UDP round-trip time.
 | Intel Core i9-13900HX, FP32 | 1 | 0.352 ms | 2,839.6 FPS | 99.525% |
 | RTX 4060 Laptop GPU, FP32 | 1 | 0.366 ms | 2,733.9 FPS | 99.525% |
 | RTX 4060 Laptop GPU, FP32 | 64 | 0.390 ms/batch | 163,901.5 images/s | 99.525% |
-| FPGA QAT, accelerator only | 1 | 3.777 ms | 264.8 FPS | 99.525% |
+| FPGA QAT, current RTL prediction | 1 | 1.211 ms | 826.0 FPS | 99.525% |
 
 | Quantization method | Accuracy | Notes |
 |---|---:|---|
@@ -212,15 +220,21 @@ Quartus Prime 18.0 successfully compiled the timed design for
 
 | Resource | Used | Available | Utilization |
 |---|---:|---:|---:|
-| Logic elements | 7,045 | 10,320 | **68.3%** |
-| Dedicated logic registers | 4,324 | 10,320 | 41.9% |
+| Logic elements | 8,098 | 10,320 | **78.5%** |
+| Combinational functions | 6,594 | 10,320 | 63.9% |
+| Dedicated logic registers | 4,770 | 10,320 | 46.2% |
 | On-chip memory bits | 235,008 | 423,936 | 55.4% |
-| 9-bit embedded multipliers | 12 | 46 | 26.1% |
+| M9K blocks | 44 | 46 | **95.7%** |
+| 9-bit embedded multipliers | 16 | 46 | 34.8% |
 | PLLs | 2 | 2 | **100.0%** |
 | I/O pins | 59 | 180 | 32.8% |
 
-All analyzed timing domains pass with zero TNS. The tightest setup slack is
-approximately `0.090 ns`; both PLLs are occupied.
+All registered paths in the analyzed clock domains pass with zero TNS. At the
+slow 1.2 V, 85 °C corner, the tightest setup slack is `+0.318 ns` in the
+100 MHz accelerator domain and the 125 MHz UDP/RGMII receive domain has
+`+0.342 ns`; the worst hold slack across all corners is `+0.099 ns`. Both PLLs
+are occupied. External SDRAM/RGMII pin delays are board-dependent and are not
+claimed as verified without the board and peripheral timing specifications.
 
 <p align="center">
   <img alt="FPGA resource utilization" src="doc/performance_charts/en_US/08_fpga_resource_utilization.png"/>
@@ -331,7 +345,11 @@ The power-up default is 100 Mbps.
 |---|---|
 | `LED0` on | FPGA datapath selected for 100 Mbps |
 | `LED1` on | FPGA datapath selected for 1 Gbps |
-| Press `KEY0` | Toggle mode and reset the PHY for approximately 100 ms |
+| Press `KEY0` | Toggle mode and reset the PHY, UDP app, accelerator, and SDRAM controller for approximately 100 ms |
+
+Changing speed deliberately discards any partial frame or upload and clears the
+model-loaded flag. Wait for the link and SDRAM initialization to recover, then
+run the sender again so it uploads the model before sending images.
 
 The board does not control PHY speed through MDIO/MDC. Therefore, the selected
 FPGA mode must match the speed negotiated by the PHY and PC adapter. A link LED
@@ -401,7 +419,7 @@ All multibyte fields use network byte order (big-endian).
 
 | Direction | Message | Payload |
 |---|---|---|
-| PC → FPGA | `WGHT + word_count:u32` | Followed by 61,440 big-endian 16-bit words |
+| PC → FPGA | `WGHT + word_count:u32` | Followed by 31,232 big-endian 16-bit words |
 | FPGA → PC | `QAT2 + checksum:u32` | Confirms the exact received weight stream |
 | PC → FPGA | `IMGP + offset:u32 + frame_id:u32 + length:u16` | Followed by one RGB565 chunk |
 | FPGA → PC | `ACK! + frame_id:u32` | Complete frame accepted |
@@ -482,6 +500,7 @@ benchmark and fix the data-path mismatch before interpreting accuracy.
 ## Documentation
 
 - [Documentation index](doc/README.md)
+- [Core RTL module design documents](doc/modules/README.md)
 - [Performance charts and methodology](doc/性能对比图.md)
 - [FPGA image preprocessing](doc/图像预处理.md)
 - [Optimization plan and final results](doc/项目优化方案与最终效果.md)
